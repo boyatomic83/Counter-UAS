@@ -577,7 +577,7 @@ function drawMethod() {
       <li>N-of-M debounce with hysteresis, tuned on validation streams under a ${m.stream.fa_budget_per_hour}/h false-alert budget</li>
       <li>Site anomaly: rolling median/MAD baseline per sensor, label-free fallback</li>
       <li>Ground truth in this UI comes from the simulated replay, not from the model</li></ul></div>
-    <div class="span3"><h4>Shortcut found and removed</h4><p>An early model leaned on relative energy below 100 Hz: the drone recordings carry about half their energy there (recording-chain rumble), the ESC-50 background does not. A 200 Hz high-pass on test audio dropped AUC from 0.99 to 0.85. The pipeline now high-passes every window at 100 Hz (a standard wind-rumble filter on field sensors) and randomises the channel response during training; the channel-shift card above tracks this.</p></div>`;
+    <div class="span3"><h4>Shortcut found and removed</h4><p>An early model leaned on relative energy below 100 Hz: the drone recordings carry about half their energy there (recording-chain rumble), the ESC-50 background does not. In an early quick-mode run, a 200 Hz high-pass on test audio dropped that model's AUC from 0.99 to 0.85. The pipeline now high-passes every window at 100 Hz (a standard wind-rumble filter on field sensors) and randomises the channel response during training; the channel-shift card above tracks this.</p></div>`;
 }
 
 // ------------------------------------------------------------------------ boot

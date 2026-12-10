@@ -35,6 +35,9 @@ REPORTS = Path(os.environ.get("CUAS_REPORTS", ROOT / "reports"))
 FRONTEND = ROOT / "frontend"
 DB_PATH = Path(os.environ.get("CUAS_DB", ROOT / "var" / "cuas.sqlite"))
 AUTOSTART = os.environ.get("CUAS_SIM_AUTOSTART", "1") == "1"
+# Alert correlation: a re-trigger on the same sensor within this many seconds of an alert
+# clearing re-opens that alert instead of paging the operator again.
+REOPEN_S = float(os.environ.get("CUAS_REOPEN_S", "15"))
 
 
 def _load_metrics() -> dict | None:
@@ -60,6 +63,7 @@ class Hub:
         self.config = dict(threshold=thr, n=n, m=m)
         self.engines: dict[str, AlertEngine] = {}
         self.open_alerts: dict[str, dict] = {}
+        self.last_closed: dict[str, dict] = {}       # sensor -> most recently cleared alert
         self.sensors: dict[str, dict] = {}
         self.recent: dict[str, deque] = {}           # last windows per sensor (incl. spectrogram)
         self.clients: set[WebSocket] = set()
@@ -115,7 +119,23 @@ class Hub:
             self.store.prune()
 
         alert_msg = None
-        if r["event"] == "alert_start":
+        prev = self.last_closed.get(sensor)
+        if r["event"] == "alert_start" and prev and ts - prev["end_ts"] <= REOPEN_S:
+            # correlate with the alert that just cleared: same incident, no new page
+            a = prev
+            del self.last_closed[sensor]
+            a.update(windows=a["windows"] + 1, sum_p=a["sum_p"] + p)
+            upd = dict(status="active", end_ts=ts, windows=a["windows"], mean_conf=a["sum_p"] / a["windows"])
+            if p > a["peak_conf"]:
+                a["peak_conf"] = p
+                upd.update(peak_conf=p, drone_type=dtype, type_conf=tconf)
+            if w.get("snr_truth") is not None and a.get("truth") != "drone":
+                a["truth"] = "drone"
+                upd["truth"] = "drone"
+            self.store.update_alert(a["id"], **upd)
+            self.open_alerts[sensor] = a
+            alert_msg = dict(type="alert_update", alert=self.store.alert(a["id"]))
+        elif r["event"] == "alert_start":
             a = dict(sensor_id=sensor, start_ts=ts, peak_conf=p, drone_type=dtype, type_conf=tconf,
                      peak_anomaly=w.get("anomaly"), background=w.get("background"),
                      truth="drone" if w.get("snr_truth") is not None else ("clutter" if "snr_truth" in w else None),
@@ -141,6 +161,8 @@ class Hub:
                 upd["truth"] = "drone"
             if r["event"] == "alert_end":
                 upd["status"] = "cleared"
+                a["end_ts"] = ts
+                self.last_closed[sensor] = a
                 del self.open_alerts[sensor]
             self.store.update_alert(a["id"], **upd)
             if r["event"] == "alert_end" or self.windows_processed % 2 == 0:
@@ -418,6 +440,7 @@ def sim_speed(body: SimIn):
 async def reset():
     store.reset()
     hub.open_alerts.clear()
+    hub.last_closed.clear()
     hub.recent.clear()
     for e in hub.engines.values():
         e.reset()

@@ -338,7 +338,8 @@ def run(out_dir="reports", model_dir="models", quick=False, data_roots=None):
                   windows_per_second_realtime=1 / HOP_S)
 
     # ---------------------------------------------------------------- persist
-    bundle.meta.update(threshold_source=f"{TARGET_VAL_FPR:.0%} window FPR on validation split")
+    bundle.meta.update(threshold_source=f"validation streams, max detection with <= {FA_BUDGET_PER_HOUR} false alerts/h",
+                       rule=f"{bundle.n_of_m[0]}-of-{bundle.n_of_m[1]} @ {bundle.threshold}")
     bundle.save(mdir / "cuas_bundle.joblib")
 
     metrics = dict(

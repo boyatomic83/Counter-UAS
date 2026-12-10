@@ -35,3 +35,11 @@ def test_rule_validation(client):
     assert client.put("/api/config", json=dict(threshold=1.5)).status_code == 422
     r = client.put("/api/config", json=dict(n=7, m=4)).json()
     assert r["n"] <= r["m"]
+
+
+def test_retrigger_within_window_reopens_same_alert(client):
+    client.put("/api/config", json=dict(threshold=0.5, n=2, m=3))
+    seq = [0.9, 0.9, 0.9, 0.1, 0.1, 0.1, 0.9, 0.9, 0.1, 0.1, 0.1]
+    client.post("/api/ingest", json=dict(windows=[dict(sensor_id="S2", p_drone=p, ts=2000 + i * 0.5) for i, p in enumerate(seq)]))
+    alerts = client.get("/api/alerts?sensor=S2").json()
+    assert len(alerts) == 1 and alerts[0]["status"] == "cleared"
