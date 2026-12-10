@@ -1,0 +1,9 @@
+__pycache__/
+*.pyc
+.pytest_cache/
+var/
+data/
+*.sqlite*
+.venv/
+.DS_Store
+.ipynb_checkpoints/

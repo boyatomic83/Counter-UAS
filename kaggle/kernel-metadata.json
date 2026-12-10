@@ -1,0 +1,18 @@
+{
+  "id": "atomicboyy/counter-uas-acoustic-pipeline",
+  "title": "Counter-UAS Acoustic Pipeline",
+  "code_file": "counter-uas-acoustic-pipeline.ipynb",
+  "language": "python",
+  "kernel_type": "notebook",
+  "is_private": true,
+  "enable_gpu": false,
+  "enable_tpu": false,
+  "enable_internet": false,
+  "dataset_sources": [
+    "amineipad/drone-sound-audio-detection",
+    "mmoreaux/environmental-sound-classification-50"
+  ],
+  "competition_sources": [],
+  "kernel_sources": [],
+  "model_sources": []
+}

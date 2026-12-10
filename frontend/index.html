@@ -1,0 +1,246 @@
+<!DOCTYPE html>
+<html lang="en" data-theme="dark">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Counter-UAS Acoustic Monitor</title>
+  <link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'><circle cx='16' cy='16' r='13' fill='none' stroke='%23338ced' stroke-width='3'/><circle cx='16' cy='16' r='4' fill='%23338ced'/></svg>">
+  <link rel="stylesheet" href="/static/styles.css">
+</head>
+<body>
+<header class="topbar">
+  <div class="brand">
+    <svg class="brand-mark" viewBox="0 0 32 32" aria-hidden="true">
+      <circle cx="16" cy="16" r="13" fill="none" stroke="currentColor" stroke-width="2"/>
+      <circle cx="16" cy="16" r="7.5" fill="none" stroke="currentColor" stroke-width="1.5" opacity=".55"/>
+      <path d="M16 16 L27 9" stroke="currentColor" stroke-width="2" stroke-linecap="round" class="sweep"/>
+      <circle cx="16" cy="16" r="2.5" fill="currentColor"/>
+    </svg>
+    <div>
+      <div class="brand-title">Counter-UAS Acoustic Monitor</div>
+      <div class="brand-sub" id="brandSub">Perimeter sensor network</div>
+    </div>
+  </div>
+  <nav class="tabs" role="tablist">
+    <button class="tab active" data-view="live" role="tab">Live ops</button>
+    <button class="tab" data-view="eval" role="tab">Model evaluation</button>
+    <button class="tab" data-view="log" role="tab">Alert log</button>
+  </nav>
+  <div class="top-right">
+    <div class="sim-controls" id="simControls" title="Simulator replays held-out test scenarios through the trained model">
+      <span class="sim-label">Replay</span>
+      <button class="icon-btn" id="simToggle" aria-label="Pause replay">❚❚</button>
+      <div class="seg" id="speedSeg">
+        <button data-speed="1" class="on">1×</button><button data-speed="4">4×</button><button data-speed="10">10×</button>
+      </div>
+    </div>
+    <div class="conn" id="conn"><span class="dot"></span><span class="txt">connecting</span></div>
+    <div class="clock" id="clock">--:--:--</div>
+    <button class="icon-btn" id="themeBtn" aria-label="Toggle light or dark theme">◐</button>
+  </div>
+</header>
+
+<main>
+  <!-- ======================================================= LIVE ======================================================= -->
+  <section class="view active" id="view-live">
+    <div class="kpis" id="kpis">
+      <div class="kpi hero-kpi">
+        <div class="kpi-label">Active alerts</div>
+        <div class="kpi-value" id="kActive">0</div>
+        <div class="kpi-foot" id="kActiveFoot">all sectors clear</div>
+      </div>
+      <div class="kpi"><div class="kpi-label">Alerts this session</div><div class="kpi-value" id="kTotal">0</div><div class="kpi-foot" id="kAcked">0 acknowledged</div></div>
+      <div class="kpi"><div class="kpi-label">Confirmed drone alerts</div><div class="kpi-value" id="kTrue">0</div><div class="kpi-foot">replay ground truth</div></div>
+      <div class="kpi"><div class="kpi-label">False alerts</div><div class="kpi-value" id="kFalse">0</div><div class="kpi-foot" id="kFaRate">– per hour</div></div>
+      <div class="kpi"><div class="kpi-label">Windows analysed</div><div class="kpi-value" id="kWindows">0</div><div class="kpi-foot" id="kRate">1 s windows, 0.5 s hop</div></div>
+    </div>
+
+    <div class="live-grid">
+      <aside class="panel sensors-panel">
+        <div class="panel-head"><h2>Sensors</h2><span class="muted" id="sensorCount"></span></div>
+        <div id="sensorList" class="sensor-list"></div>
+        <div class="legend-states">
+          <span><i class="st st-clear"></i>Clear</span><span><i class="st st-watch"></i>Watch (1 window over threshold)</span><span><i class="st st-alert"></i>Alert (N of M windows)</span>
+        </div>
+      </aside>
+
+      <section class="panel focus-panel">
+        <div class="panel-head">
+          <div>
+            <h2 id="focusTitle">–</h2>
+            <div class="muted" id="focusSub">–</div>
+          </div>
+          <div class="focus-badges" id="focusBadges"></div>
+        </div>
+        <div class="chart-block">
+          <div class="chart-title">Detector confidence P(drone), last 2 minutes</div>
+          <div class="chart-legend">
+            <span><i class="k-line" style="background:var(--series-1)"></i>P(drone), calibrated</span>
+            <span><i class="k-line thin" style="background:var(--text-primary)"></i>Alert threshold</span>
+            <span><i class="k-band" style="background:var(--series-3)"></i>Drone actually present (replay truth)</span>
+            <span><i class="k-bar" style="background:var(--status-critical)"></i>Alert raised</span>
+          </div>
+          <canvas id="confChart" class="chart h220"></canvas>
+        </div>
+        <div class="chart-block">
+          <div class="chart-title">Spectrogram (log-mel, 100 Hz – 8 kHz, after the sensor's high-pass front end)</div>
+          <canvas id="waterfall" class="chart h110"></canvas>
+        </div>
+        <div class="chart-block">
+          <div class="chart-title">Site anomaly score <span class="muted">· label-free, vs this sensor's own 2-min background</span></div>
+          <canvas id="anomChart" class="chart h90"></canvas>
+        </div>
+      </section>
+
+      <aside class="right-col">
+        <section class="panel rule-panel">
+          <div class="panel-head"><h2>Alert rule</h2><button class="link-btn" id="ruleReset">Reset to tuned</button></div>
+          <label class="field">
+            <span>Threshold on P(drone) <b id="thrVal">0.50</b></span>
+            <input type="range" id="thr" min="0.05" max="0.95" step="0.05" value="0.5">
+          </label>
+          <div class="field-row">
+            <label class="field small"><span>Hits needed (N)</span>
+              <div class="stepper"><button data-step="n,-1">−</button><b id="nVal">3</b><button data-step="n,1">+</button></div></label>
+            <label class="field small"><span>Window span (M)</span>
+              <div class="stepper"><button data-step="m,-1">−</button><b id="mVal">5</b><button data-step="m,1">+</button></div></label>
+          </div>
+          <div class="expect" id="expect">
+            <div class="expect-title">Expected on held-out test streams</div>
+            <div class="expect-grid">
+              <div><div class="ev" id="eDet">–</div><div class="el">passes detected</div></div>
+              <div><div class="ev" id="eFa">–</div><div class="el">false alerts / h</div></div>
+              <div><div class="ev" id="eLat">–</div><div class="el">mean latency</div></div>
+            </div>
+            <div class="muted tiny" id="expectNote"></div>
+          </div>
+        </section>
+        <section class="panel feed-panel">
+          <div class="panel-head"><h2>Alert feed</h2><span class="muted" id="feedCount"></span></div>
+          <div id="feed" class="feed"><div class="empty">No alerts yet</div></div>
+        </section>
+      </aside>
+    </div>
+  </section>
+
+  <!-- ======================================================= EVAL ======================================================= -->
+  <section class="view" id="view-eval">
+    <div class="eval-head">
+      <div>
+        <h1>How the detector holds up in noise</h1>
+        <p class="muted" id="evalMeta">Loading metrics…</p>
+      </div>
+    </div>
+    <div class="kpis" id="evalKpis"></div>
+
+    <div class="eval-grid">
+      <article class="card span2">
+        <header><div><h3>Robustness to noise: metric vs. test SNR</h3>
+          <p class="muted">Drone and background clips corrupted with unseen ESC-50 noise (fold 5) at each SNR; same noise for every model.</p></div>
+          <div class="card-tools">
+            <div class="seg" id="snrMetric">
+              <button data-m="auc" class="on">ROC AUC</button><button data-m="tpr_at_1pct_fpr">Detection @ 1% FPR</button><button data-m="tpr">Detection @ threshold</button><button data-m="fpr">False-positive rate</button>
+            </div>
+            <button class="link-btn" data-table="snr">Table</button>
+          </div>
+        </header>
+        <div class="chart-legend" id="snrLegend"></div>
+        <canvas id="snrChart" class="chart h280"></canvas>
+        <div class="table-wrap" id="table-snr" hidden></div>
+      </article>
+
+      <article class="card">
+        <header><div><h3>Alert trade-off on perimeter streams</h3>
+          <p class="muted">Each point is a threshold (0.05–0.95) under an N-of-M rule. Diamond: current rule. Simulated streams built only from test-split audio.</p></div>
+          <button class="link-btn" data-table="tradeoff">Table</button></header>
+        <div class="chart-legend" id="toLegend"></div>
+        <canvas id="tradeoffChart" class="chart h280"></canvas>
+        <div class="table-wrap" id="table-tradeoff" hidden></div>
+      </article>
+
+      <article class="card">
+        <header><div><h3>ROC curves (log false-positive rate)</h3>
+          <p class="muted">Noise-augmented LightGBM at several SNRs; dashed: clean-trained model at 0 dB.</p></div>
+          <button class="link-btn" data-table="roc">Table</button></header>
+        <div class="chart-legend" id="rocLegend"></div>
+        <canvas id="rocChart" class="chart h280"></canvas>
+        <div class="table-wrap" id="table-roc" hidden></div>
+      </article>
+
+      <article class="card">
+        <header><div><h3>Confidence calibration</h3>
+          <p class="muted">Test windows, SNR ≥ −10 dB. On the diagonal = a 0.8 really means 80%.</p></div>
+          <button class="link-btn" data-table="calib">Table</button></header>
+        <div class="chart-legend" id="calLegend"></div>
+        <canvas id="calChart" class="chart h280"></canvas>
+        <div class="table-wrap" id="table-calib" hidden></div>
+      </article>
+
+      <article class="card">
+        <header><div><h3>Top confusers: non-drone sounds flagged as drone</h3>
+          <p class="muted">False-positive rate per ESC-50 class on clean test clips, each model at its own threshold.</p></div>
+          <button class="link-btn" data-table="hn">Table</button></header>
+        <div class="chart-legend" id="hnLegend"></div>
+        <canvas id="hnChart" class="chart h320"></canvas>
+        <div class="table-wrap" id="table-hn" hidden></div>
+      </article>
+
+      <article class="card">
+        <header><div><h3>Where the signal lives: frequency-band importance</h3>
+          <p class="muted">Share of LightGBM split gain from each band's energy features.</p></div>
+          <button class="link-btn" data-table="bands">Table</button></header>
+        <canvas id="bandChart" class="chart h240"></canvas>
+        <div class="feature-groups" id="featGroups"></div>
+        <div class="table-wrap" id="table-bands" hidden></div>
+      </article>
+
+      <article class="card">
+        <header><div><h3>Drone type (Bebop vs Mambo) accuracy vs SNR</h3>
+          <p class="muted">Second-stage classifier on test drone clips; 0.5 = chance.</p></div>
+          <button class="link-btn" data-table="type">Table</button></header>
+        <canvas id="typeChart" class="chart h240"></canvas>
+        <div class="table-wrap" id="table-type" hidden></div>
+      </article>
+
+      <article class="card span2" id="chCard">
+        <header><div><h3>Robustness to microphone / channel changes (ROC AUC)</h3>
+          <p class="muted">Test audio re-filtered to mimic sensors the model never saw. Augmented = trained with noise and random channel EQ.</p></div>
+          <button class="link-btn" data-table="ch">Table</button></header>
+        <div class="chart-legend" id="chLegend"></div>
+        <canvas id="chChart" class="chart h240"></canvas>
+        <div class="table-wrap" id="table-ch" hidden></div>
+      </article>
+
+      <article class="card span2">
+        <header><div><h3>Per-scenario results at the tuned operating point</h3>
+          <p class="muted" id="scenNote"></p></div></header>
+        <div class="table-wrap" id="scenTable"></div>
+      </article>
+
+      <article class="card span2 method">
+        <header><div><h3>Method</h3></div></header>
+        <div id="methodBody" class="method-body"></div>
+      </article>
+    </div>
+  </section>
+
+  <!-- ======================================================= LOG ======================================================= -->
+  <section class="view" id="view-log">
+    <div class="log-head">
+      <h1>Alert log</h1>
+      <div class="log-tools">
+        <select id="fSensor"><option value="">All sensors</option></select>
+        <select id="fTruth"><option value="">Any truth</option><option value="drone">Drone (true alert)</option><option value="clutter">Clutter (false alert)</option></select>
+        <select id="fAck"><option value="">Any status</option><option value="0">Unacknowledged</option><option value="1">Acknowledged</option></select>
+        <a class="btn" href="/api/alerts.csv" download>Export CSV</a>
+        <button class="btn ghost" id="resetBtn">Clear session</button>
+      </div>
+    </div>
+    <div class="panel table-panel"><div class="table-wrap" id="logTable"></div></div>
+  </section>
+</main>
+
+<div class="toasts" id="toasts" aria-live="polite"></div>
+<script type="module" src="/static/app.js"></script>
+</body>
+</html>
